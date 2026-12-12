@@ -49,10 +49,14 @@ struct NinebotVehicleKeyStore {
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound { return Record() }
         guard status == errSecSuccess else { throw Failure.system(status) }
-        guard let data = result as? Data,
-              let record = try? JSONDecoder().decode(Record.self, from: data),
-              [record.confirmedKey, record.pendingKey].allSatisfy({ $0 == nil || $0!.count == 32 || $0!.count == 16 })
-        else { throw Failure.invalidRecord }
+        guard let data = result as? Data else { throw Failure.invalidRecord }
+        guard let record = try? JSONDecoder().decode(Record.self, from: data) else { throw Failure.invalidRecord }
+        // 拆分表达式：复合 guard 里的 allSatisfy 闭包会触发类型检查超时。
+        let keysValid = [record.confirmedKey, record.pendingKey].allSatisfy { key -> Bool in
+            guard let key else { return true }
+            return key.count == 32 || key.count == 16
+        }
+        guard keysValid else { throw Failure.invalidRecord }
         return record
     }
 
