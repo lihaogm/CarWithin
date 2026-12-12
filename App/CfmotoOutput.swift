@@ -216,8 +216,13 @@ final class CfmotoOutput {
                             encodeHeight = size.height
                             // 极核逻辑：用仪表报的 fps，码率按 2.5 Mbit/s @25 FPS 线性换算。
                             // 例：仪表报 25 → 2.5 Mbit/s，报 30 → 3.0 Mbit/s。
-                            effectiveFps = profile.pxcVariant == .easyConnLegacy ? 30 : ((profile == .fiveInch || isVoge250RR) ? size.fps : profile.fps)
-                            effectiveBitrate = profile.pxcVariant == .easyConnLegacy ? 6_000_000 : (profile == .fiveInch ? CfmotoProfile.bitrate(for: size.fps) : profile.bitrate)
+                            // CRCP 家族（800MT-X / 450CL-C）同样跟随协商帧率，码率按档位基准线性换算，
+                            // 避免固定帧率与仪表节奏不符导致链路被 reset。
+                            let followsInstrument = profile == .fiveInch || isVoge250RR || profile.pxcVariant == .cfmoto800MTX
+                            effectiveFps = profile.pxcVariant == .easyConnLegacy ? 30 : (followsInstrument ? size.fps : profile.fps)
+                            effectiveBitrate = profile.pxcVariant == .easyConnLegacy ? 6_000_000
+                                : (profile == .fiveInch ? CfmotoProfile.bitrate(for: size.fps)
+                                   : (followsInstrument ? profile.bitrate * max(1, effectiveFps) / max(1, profile.fps) : profile.bitrate))
                             encoder?.invalidate()
                             encoder = nil
                             lastKeyframe = -.infinity
