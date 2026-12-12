@@ -1054,6 +1054,50 @@ class ProjectionService : Service() {
         }
     }
 
+    // 「复制/分享日志」用：清空后不再追加历史 logcat，保证复制内容是本次干净的短日志。
+    @Volatile private var logCatCleared = false
+
+    /** 收集完整诊断日志文本（供复制/分享）：设备/版本/状态 + 会话日志 + logcat 崩溃栈补充。 */
+    internal fun collectLogs(): String {
+        val sb = StringBuilder()
+        val now = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date())
+        sb.append("===== CarWithin 诊断日志 ").append(now).append(" =====\n")
+        sb.append("机型: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\n')
+        sb.append("系统: Android ").append(android.os.Build.VERSION.RELEASE)
+            .append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n")
+        sb.append("应用: ").append(packageName).append(" v").append(BuildConfig.VERSION_NAME)
+            .append(" (").append(BuildConfig.VERSION_CODE).append(")\n")
+        val s = state.value
+        sb.append("输出: ").append(s.model.title).append("  连接: ").append(s.connection).append('\n')
+        sb.append("会话: ").append(s.output).append("  CarLife: ").append(s.source).append('\n')
+        sb.append("画面: ").append(s.resolvedCanvasWidth).append('x').append(s.resolvedCanvasHeight).append('\n')
+        sb.append("圆屏调节 L/T/R/B: ").append(s.marginLeft).append('/').append(s.marginTop)
+            .append('/').append(s.marginRight).append('/').append(s.marginBottom)
+            .append("  缩放: ").append(s.zoom).append('%')
+            .append("  位移 X/Y: ").append(s.offsetX).append('/').append(s.offsetY).append("\n\n")
+        sb.append("----- 会话日志（含时间戳）-----\n")
+        s.logs.asReversed().forEach { sb.append(it).append('\n') }
+        // 尽力补充 logcat：性能日志与崩溃栈（无权限时忽略，不影响内存日志）。
+        val extra = if (logCatCleared) "" else try {
+            val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-v", "threadtime"))
+            val text = p.inputStream.bufferedReader().use { it.readText() }
+            p.destroy()
+            text.lineSequence().filter {
+                it.contains("CarWithin") || it.contains("carwithin") ||
+                it.contains("FATAL EXCEPTION") || it.contains("AndroidRuntime") || it.contains("DEBUG")
+            }.toList().takeLast(120).joinToString("\n")
+        } catch (t: Throwable) { "" }
+        if (extra.isNotBlank()) sb.append("\n----- logcat 补充（性能/崩溃）-----\n").append(extra).append('\n')
+        return sb.toString()
+    }
+
+    /** 清空日志缓冲：复现问题前先清空，再复制就是本次干净的短日志。 */
+    internal fun clearLogs() {
+        logCatCleared = true
+        mutableState.update { it.copy(logs = emptyList()) }
+        synchronized(logFileLock) { runCatching { java.io.File(filesDir, "carwithin.log").writeText("") } }
+    }
+
     private fun keepRunning() {
         if (foreground) return
         startService(Intent(this, ProjectionService::class.java))

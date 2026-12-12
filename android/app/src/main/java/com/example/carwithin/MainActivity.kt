@@ -741,6 +741,23 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     Group("连接日志") {
+                                        if (service != null) {
+                                            Setting(Icons.AutoMirrored.Outlined.List, Blue, "复制日志",
+                                                "含设备信息与完整会话日志，可直接粘贴反馈") {
+                                                copyLogs(service)
+                                            }
+                                            Rule()
+                                            Setting(Icons.Outlined.Share, Indigo, "分享日志（txt）",
+                                                "导出为 txt 并调起系统分享面板") {
+                                                shareLogs(service)
+                                            }
+                                            Rule()
+                                            Setting(Icons.Outlined.Close, Red, "清空日志",
+                                                "复现问题前先清空，再复制就是本次干净的短日志") {
+                                                clearLogs(service)
+                                            }
+                                            Rule()
+                                        }
                                         if (state.logs.isEmpty()) Text("暂无日志", Modifier.padding(16.dp))
                                         else state.logs.forEach { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
                                             style = MaterialTheme.typography.bodySmall) }
@@ -1342,6 +1359,54 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /** 一键复制日志到剪贴板：后台抓取，主线程提示，方便直接粘贴反馈。 */
+    private fun copyLogs(service: ProjectionService) {
+        Thread {
+            val text = runCatching { service.collectLogs() }.getOrDefault("收集日志失败")
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("CarWithin 日志", text))
+            mainHandler.post {
+                android.widget.Toast.makeText(this, "日志已复制到剪贴板（${text.length} 字），可直接粘贴",
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    /** 一键分享日志为 txt：后台抓取写文件，主线程用系统分享面板发出。 */
+    private fun shareLogs(service: ProjectionService) {
+        Thread {
+            val text = runCatching { service.collectLogs() }.getOrDefault("收集日志失败")
+            val dir = java.io.File(cacheDir, "logs").apply { mkdirs() }
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.getDefault())
+                .format(java.util.Date())
+            val file = java.io.File(dir, "CarWithin-日志-$stamp.txt")
+            runCatching { file.writeText(text, Charsets.UTF_8) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(
+                this, "$packageName.updates", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "CarWithin 诊断日志 $stamp")
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            mainHandler.post {
+                runCatching {
+                    startActivity(Intent.createChooser(intent, "分享 CarWithin 日志"))
+                }.onFailure {
+                    android.widget.Toast.makeText(this, "分享失败：${it.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    /** 清空日志缓冲：复现问题前先清空，再复制就是本次干净的短日志。 */
+    private fun clearLogs(service: ProjectionService) {
+        service.clearLogs()
+        android.widget.Toast.makeText(this, "日志已清空，重新操作后再复制即可", android.widget.Toast.LENGTH_SHORT).show()
     }
 
     private fun open(url: String, action: String = Intent.ACTION_VIEW) {
