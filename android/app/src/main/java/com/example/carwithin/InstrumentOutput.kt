@@ -49,6 +49,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
     ZEEHO_AE3("极核 AE3 / AE3i 5 寸（实验）", StreamProfile.zeehoAe3()),
     KOVE_450R("凯越 450R（曼岛一代）（实验）", StreamProfile.kove450R(), byteCatBLE = false),
     CFMOTO_800MTX("春风 800MT-X（实验）", StreamProfile.easyConn(448, 736, 30, 3500000, StreamProfile.Transport.CFMOTO_800MTX_TCP)),
+    CFMOTO_CLC("春风 450CL-C 圆屏（实验）", StreamProfile.easyConn(544, 512, 30, 3500000, StreamProfile.Transport.CFMOTO_800MTX_TCP)),
     ZEEHO_AE6("极核 AE6 系列 6.2 寸（实验）", StreamProfile.zeehoAe4i()),
     QJ_SAISA_450("钱江赛 450／骁 650（实验）", StreamProfile.zeehoSePlus()),
     BENELLI_552X_2024("贝纳利 552X 24 款（实验）", StreamProfile.easyConn(800, 480, 30, 3500000)),
@@ -85,7 +86,7 @@ internal enum class InstrumentModel(val title: String, val profile: StreamProfil
         HONDA_NS125LA -> name?.startsWith("DIRECT-LA-", ignoreCase = true) == true
         HONDA_NWG150 -> name?.matches(Regex("(?i)(?:DIRECT-go-)?NWG150-[A-Za-z0-9]{6}")) == true
         ZONGSHEN_RT150E -> name?.startsWith("ZS_", ignoreCase = true) == true
-        CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_800MTX, CFMOTO_675SRR, CFMOTO_500SR ->
+        CFMOTO_5, CFMOTO_62, CFMOTO_700MT, CFMOTO_800MT, CFMOTO_800MTX, CFMOTO_CLC, CFMOTO_675SRR, CFMOTO_500SR ->
             name?.matches(Regex("(?i)(?:DIRECT-)?CFMOTO[-_][A-Za-z0-9-]+")) == true
         BENELLI_TRK, BENELLI_552X_2024, VOGE_DS800X, VOGE_SR150C, ZONTES_150D, ZONTES_368E, ZONTES_368G, ZONTES_703RR, QJ_SRT550, KOVE_450RR_HP, KOVE_450RR_MAN_ISLAND_1 -> false
         BROWSER -> false
@@ -101,6 +102,23 @@ internal class VideoPreview {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private var bitmap: Bitmap? = null
     private var serial = 0L
+    // 圆屏画面调节（春风 450CL-C）：四边边距、缩放、位移；改动时递增 serial 触发重绘。
+    @Volatile private var roundAdjust = false
+    @Volatile private var marginL = 0; @Volatile private var marginT = 0
+    @Volatile private var marginR = 0; @Volatile private var marginB = 0
+    @Volatile private var zoom = 100
+    @Volatile private var offsetX = 0; @Volatile private var offsetY = 0
+
+    @Synchronized
+    fun setFrameAdjust(enabled: Boolean, l: Int, t: Int, r: Int, b: Int, zoom: Int, offsetX: Int, offsetY: Int) {
+        roundAdjust = enabled
+        marginL = l.coerceIn(0, 240); marginT = t.coerceIn(0, 240)
+        marginR = r.coerceIn(0, 240); marginB = b.coerceIn(0, 240)
+        this.zoom = zoom.coerceIn(50, 200)
+        this.offsetX = offsetX.coerceIn(-100, 100); this.offsetY = offsetY.coerceIn(-100, 100)
+        serial++
+        frameObserver?.run()
+    }
     private var frameObserver: Runnable? = null
     private val browserEncoder = Any()
     private val browserBuffer = java.io.ByteArrayOutputStream()
@@ -164,6 +182,80 @@ internal class VideoPreview {
         }
     }
 
+    /**
+     * 圆屏统一的「四边边距 + 缩放 + 位移」画面合成，投屏编码与设置页预览共用，
+     * 与 iOS 版 FrameAdjust.render 语义一致（所见即所得）：
+     * ① 黑底；② 按四边边距内缩得到安全区；③ 源画面按安全区宽高比等比居中裁切（不变形）；
+     * ④ 以安全区中心为锚点按 zoom 缩放显示矩形；⑤ 叠加位移；超出画布部分被裁掉。
+     */
+    private fun drawCropped(
+        canvas: Canvas, picture: Bitmap,
+        ml: Int, mt: Int, mr: Int, mb: Int, zoom: Int, offsetX: Int, offsetY: Int,
+        w: Float, h: Float, paint: Paint,
+    ) {
+        canvas.drawColor(Color.BLACK)
+        val dstL = ml.toFloat().coerceAtLeast(0f)
+        val dstT = mt.toFloat().coerceAtLeast(0f)
+        val dstR = (w - mr).coerceAtLeast(dstL + 1f)
+        val dstB = (h - mb).coerceAtLeast(dstT + 1f)
+        val dstW = dstR - dstL
+        val dstH = dstB - dstT
+        val pAspect = picture.width.toFloat() / picture.height
+        val dAspect = dstW / dstH
+        val src = android.graphics.Rect()
+        if (pAspect > dAspect) {
+            val sh = picture.height
+            val sw = (sh * dAspect).toInt().coerceAtLeast(1)
+            val sx = (picture.width - sw) / 2
+            src.set(sx, 0, sx + sw, sh)
+        } else {
+            val sw = picture.width
+            val sh = (sw / dAspect).toInt().coerceAtLeast(1)
+            val sy = (picture.height - sh) / 2
+            src.set(0, sy, sw, sy + sh)
+        }
+        val scale = zoom / 100f
+        val cx = (dstL + dstR) / 2f + offsetX / 100f * dstW
+        val cy = (dstT + dstB) / 2f + offsetY / 100f * dstH
+        val halfW = dstW * scale / 2f
+        val halfH = dstH * scale / 2f
+        canvas.drawBitmap(picture, src, RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH), paint)
+    }
+
+    @Volatile private var testBitmap: Bitmap? = null
+
+    /** 没有实时画面时用彩条测试图当画面源，保证边距调节同样能看到画面缩放。 */
+    private fun testFrame(w: Int, h: Int): Bitmap {
+        val cur = testBitmap
+        if (cur != null && cur.width == w && cur.height == h) return cur
+        val b = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+        val c = Canvas(b)
+        val p = Paint(Paint.FILTER_BITMAP_FLAG)
+        c.drawColor(Color.BLACK)
+        val cols = intArrayOf(0xFFEAEAEA.toInt(), 0xFFFFE04D.toInt(), 0xFF4DE1E1.toInt(),
+            0xFF4DDD7A.toInt(), 0xFFE04DE0.toInt(), 0xFFE04D4D.toInt(), 0xFF4D7DE0.toInt())
+        val barH = b.height * 0.28f
+        cols.forEachIndexed { i, col ->
+            p.color = col
+            c.drawRect(b.width * i / cols.size.toFloat(), 0f, b.width * (i + 1) / cols.size.toFloat(), barH, p)
+        }
+        p.color = 0xFF16233B.toInt()
+        c.drawRect(0f, barH, b.width.toFloat(), b.height.toFloat(), p)
+        p.color = 0x33FFFFFF
+        c.drawRect(b.width * 0.08f, b.height * 0.42f, b.width * 0.63f, b.height * 0.52f, p)
+        c.drawRect(b.width * 0.08f, b.height * 0.60f, b.width * 0.465f, b.height * 0.70f, p)
+        testBitmap = b
+        return b
+    }
+
+    /** 调节页实时预览：当前帧（无实时画面则用内置标定图）按投屏同款 drawCropped 画到 canvas。 */
+    @Synchronized
+    fun renderAdjustPreview(canvas: Canvas, ml: Int, mt: Int, mr: Int, mb: Int) {
+        val picture = bitmap ?: testFrame(canvas.width, canvas.height)
+        drawCropped(canvas, picture, ml, mt, mr, mb, zoom, offsetX, offsetY,
+            canvas.width.toFloat(), canvas.height.toFloat(), paint)
+    }
+
     fun source(profile: StreamProfile, displayArea: OutputDisplayArea): MirrorSession.FrameSource = object : MirrorSession.FrameSource {
         private var drawn = -1L
         private var fresh = false
@@ -174,6 +266,19 @@ internal class VideoPreview {
         override fun draw(canvas: Canvas, paint: Paint, frame: Int): Boolean = synchronized(this@VideoPreview) {
             val picture = bitmap ?: return@synchronized false
             if (drawn != serial) {
+                if (roundAdjust) {
+                    // 春风 450CL-C 圆屏：按四边边距/缩放/位移合成（与 iOS FrameAdjust 所见即所得）。
+                    drawCropped(canvas, picture, marginL, marginT, marginR, marginB, zoom, offsetX, offsetY,
+                        canvas.width.toFloat(), canvas.height.toFloat(), this@VideoPreview.paint)
+                    batteryCard?.let {
+                        drawBatteryCard(canvas, cardPaint, it, 0f, 0f,
+                            canvas.width.toFloat(), canvas.height.toFloat())
+                    }
+                    drawn = serial
+                    fresh = true
+                    updates++
+                    return@synchronized true
+                }
                 val displayArea = displayArea.bounded(canvas.width, canvas.height)
                 val usableWidth = canvas.width - displayArea.left - displayArea.right
                 val usableHeight = canvas.height - displayArea.top - displayArea.bottom

@@ -10,7 +10,7 @@ enum MotorcycleProfile: String, CaseIterable {
 
     case kove800XHard, voge250RR
     case benelli552X2024, benelli552X2024Test2, benelli552X2025, benelli552X2026
-    case zontes150D
+    case zontes150D, cfmoto450CLC
 
     enum Transport { case easyConn, yunmo, thinkerRide, shouqu, erya, kove24, kove450RRH264, kove800XEY }
     var transport: Transport {
@@ -30,6 +30,7 @@ enum MotorcycleProfile: String, CaseIterable {
             .benelli552X2024: "24款552x", .benelli552X2024Test2: "24款552x 测试2",
             .benelli552X2025: "25款552x", .benelli552X2026: "26款552x",
             .cfmoto700MT: "春风 700MT-ADV", .cfmoto800MT: "春风 800MT", .cfmoto800MTX: "春风 800MT-X", .cfmoto675SRR: "春风 675SRR",
+            .cfmoto450CLC: "春风 450CL-C 圆屏",
             .benelliTRK: "贝纳利 TRK 502/702/702X", .vogeDS800X: "无极 DS800X", .voge250RR: "无极 250RR", .zontes150D: "升仕 150D", .zontes368E: "升仕 368E",
             .zontes368G: "升仕 368G", .zontes703RR: "升仕 703RR", .qjSRT550: "钱江 SRT550",
             .kove625X: "凯越 625X", .moriniXCape1200: "摩托莫里尼 X-Cape 1200",
@@ -62,6 +63,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .zontes150D { return 800 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 800 }
         if self == .cfmoto800MTX { return 448 }
+        if self == .cfmoto450CLC { return 544 }
         if self == .wuyangNWG150 { return 1024 }
         if self == .ufr150vvl { return 800 }
         if self == .kove800XHard { return 592 }
@@ -74,6 +76,7 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .zontes150D { return 384 }
         if [.benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026].contains(self) { return 480 }
         if self == .cfmoto800MTX { return 736 }
+        if self == .cfmoto450CLC { return 512 }
         if self == .wuyangNWG150 { return 600 }
         if self == .ufr150vvl { return 384 }
         if self == .kove800XHard { return 800 }
@@ -128,6 +131,9 @@ enum MotorcycleProfile: String, CaseIterable {
         }
         if self == .cfmoto800MTX {
             return CWL("停车后彻底退出官方春风 App。使用左手把菜单按键（短按 ENT → 选择「手机互联」→ 短按 ENT）打开 800MT-X 仪表的 MotoPlay 二维码页面，可在此页「扫码仪表二维码」导入 Wi-Fi 信息，再在 iPhone 系统设置加入仪表 Wi-Fi 后启动 CarPlay。默认画布 448×736 竖屏（匹配实车 460×750 按 16 像素对齐，亦兼容更高竖屏动态协商），可在设置调整「图标大小」或「CarPlay 显示区域」底部边距避让车速浮窗；声音走 iPhone 或头盔蓝牙，操作在手机端完成。")
+        }
+        if self == .cfmoto450CLC {
+            return CWL("春风 450CL-C 3.5 寸圆屏。停车后彻底退出官方春风 App，在仪表打开手机互联页面，让 iPhone 加入仪表 Wi-Fi（CFMOTO- 开头）后启动 CarPlay。画面 544×512 由仪表协商（CRCP 协议，网关 192.168.49.1），操作在手机端完成，声音走 iPhone 或头盔蓝牙。已实车验证出画。")
         }
         if self == .wuyangNWG150 {
             return CWL("停车后打开仪表手机互联页面，让 iPhone 加入 NWG150- 开头的仪表 Wi-Fi，结束五羊本田 App 的投屏后，在这里启动 CarPlay。源画面为 1024×600，持续出画和延迟仍待实车复测。")
@@ -196,6 +202,13 @@ enum MotorcycleProfile: String, CaseIterable {
         if self == .cfmoto800MTX {
             return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
                          label: title, discoversEasyConn: true, pxcVariant: .cfmoto800MTX)
+        }
+        if self == .cfmoto450CLC {
+            // 450CL-C 圆屏与 800MT-X 同属 CRCP 固件家族（HUID 前缀 CRCP），复用其变体：
+            // 双通道主动心跳、通用通知 ack、时间同步、16 像素对齐。实车协商 544×512@30。
+            return .init(width: width, height: height, fps: 30, bitrate: 3_500_000,
+                         label: title, discoversEasyConn: true, pxcVariant: .cfmoto800MTX,
+                         frameAdjust: .load())
         }
         if self == .wuyangNWG150 {
             return .init(width: width, height: height, fps: 30, bitrate: 4_000_000,

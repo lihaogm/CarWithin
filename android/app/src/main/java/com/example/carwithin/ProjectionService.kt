@@ -115,6 +115,14 @@ internal data class ProjectionState(
     val vehicleLabel: String = "",
     val thinkerRideDevice: ThinkerRideBle.Device? = null,
     val easyConnBleDevice: EasyConnBleLink.Device? = null,
+    /** 圆屏画面调节（春风 450CL-C）：四边边距 0–240、缩放 50–200%、位移 -100–100。 */
+    val marginLeft: Int = 0,
+    val marginTop: Int = 0,
+    val marginRight: Int = 0,
+    val marginBottom: Int = 0,
+    val zoom: Int = 100,
+    val offsetX: Int = 0,
+    val offsetY: Int = 0,
 )
 
 class ProjectionService : Service() {
@@ -304,8 +312,16 @@ class ProjectionService : Service() {
                 },
                 easyConnBleDevice = settings.getString("easyconn_ble_address", null)?.let { address ->
                     EasyConnBleLink.Device(address, settings.getString("easyconn_ble_name", "EasyConn") ?: "EasyConn")
-                })
+                },
+                marginLeft = settings.getInt("frame_ml", 0).coerceIn(0, 240),
+                marginTop = settings.getInt("frame_mt", 0).coerceIn(0, 240),
+                marginRight = settings.getInt("frame_mr", 0).coerceIn(0, 240),
+                marginBottom = settings.getInt("frame_mb", 0).coerceIn(0, 240),
+                zoom = settings.getInt("frame_zoom", 100).coerceIn(50, 200),
+                offsetX = settings.getInt("frame_ox", 0).coerceIn(-100, 100),
+                offsetY = settings.getInt("frame_oy", 0).coerceIn(-100, 100))
         }
+        syncPreviewFrameAdjust()
         vehicleBle = NinebotVehicleBle(this, ::record, ::vehicleNavigationChanged)
         vehicleBle.useSize(state.value.model)
         p2p = P2pController(this, object : P2pController.Listener {
@@ -376,6 +392,48 @@ class ProjectionService : Service() {
         }
         vehicleBle.useSize(model)
         settings.edit().putString("model", model.name).apply()
+        syncPreviewFrameAdjust()
+    }
+
+    /** 圆屏画面调节：把当前档位与调节值同步到投屏绘制路径（仅春风 450CL-C 启用）。 */
+    private fun syncPreviewFrameAdjust() {
+        val s = state.value
+        preview.setFrameAdjust(s.model == InstrumentModel.CFMOTO_CLC,
+            s.marginLeft, s.marginTop, s.marginRight, s.marginBottom, s.zoom, s.offsetX, s.offsetY)
+    }
+
+    /** 圆屏调节页实时预览：把 544×512 面板坐标上的边距缩放到视图像素后绘制真实画面。 */
+    internal fun renderPreviewFrame(canvas: android.graphics.Canvas, width: Int, height: Int) {
+        val s = state.value
+        val sx = width.toFloat() / 544f
+        val sy = height.toFloat() / 512f
+        preview.renderAdjustPreview(canvas,
+            (s.marginLeft * sx).toInt(), (s.marginTop * sy).toInt(),
+            (s.marginRight * sx).toInt(), (s.marginBottom * sy).toInt())
+    }
+
+    internal fun setFrameMargins(left: Int, top: Int, right: Int, bottom: Int) {
+        mutableState.update {
+            it.copy(marginLeft = left.coerceIn(0, 240), marginTop = top.coerceIn(0, 240),
+                marginRight = right.coerceIn(0, 240), marginBottom = bottom.coerceIn(0, 240))
+        }
+        val s = state.value
+        settings.edit().putInt("frame_ml", s.marginLeft).putInt("frame_mt", s.marginTop)
+            .putInt("frame_mr", s.marginRight).putInt("frame_mb", s.marginBottom).apply()
+        syncPreviewFrameAdjust()
+    }
+
+    internal fun setFrameZoom(value: Int) {
+        mutableState.update { it.copy(zoom = value.coerceIn(50, 200)) }
+        settings.edit().putInt("frame_zoom", state.value.zoom).apply()
+        syncPreviewFrameAdjust()
+    }
+
+    internal fun setFrameOffset(x: Int, y: Int) {
+        mutableState.update { it.copy(offsetX = x.coerceIn(-100, 100), offsetY = y.coerceIn(-100, 100)) }
+        val s = state.value
+        settings.edit().putInt("frame_ox", s.offsetX).putInt("frame_oy", s.offsetY).apply()
+        syncPreviewFrameAdjust()
     }
 
     internal fun scanThinkerRide() {

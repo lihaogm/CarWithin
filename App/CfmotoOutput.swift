@@ -24,6 +24,8 @@ struct CfmotoProfile: Equatable {
     var requiresFreshVideoAfterCodecFailure = false
     /// 覆盖探测/身份回包里的 packageName（部分亿连车机只认特定包名）。
     var packageOverride: String? = nil
+    /// 非 nil 时启用圆屏画面调节（四边边距/缩放/位移），逐帧从 UserDefaults 重读最新值。
+    var frameAdjust: FrameAdjust? = nil
 
     static let fiveInch = CfmotoProfile(width: 800, height: 386, fps: 25, bitrate: 2_500_000, label: "春风 5 寸")
     static let sixInch = CfmotoProfile(width: 1024, height: 515, fps: 30, bitrate: 4_500_000, label: "春风 6.2 寸")
@@ -619,7 +621,8 @@ final class CfmotoOutput {
 
         private func fittedImage(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
             let width = encodeWidth, height = encodeHeight
-            if CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
+            // 圆屏档跳过「源尺寸==编码尺寸就短路返回」，否则画面调节永远不生效。
+            if profile.frameAdjust == nil, CVPixelBufferGetWidth(image) == width, CVPixelBufferGetHeight(image) == height { return image }
             let buffer: CVPixelBuffer
             if let existing = scaledBuffer, scaledBufferSize == (width, height) {
                 buffer = existing
@@ -635,6 +638,10 @@ final class CfmotoOutput {
                 buffer = created
             }
             let source = CIImage(cvPixelBuffer: image)
+            if profile.frameAdjust != nil {
+                FrameAdjust.load().render(source, into: buffer, width: width, height: height, compositor: compositor)
+                return buffer
+            }
             let fit = min(CGFloat(width) / source.extent.width, CGFloat(height) / source.extent.height)
             let scale = profile.pxcVariant == .voge250RR ? min(1, fit) : fit
             let scaled = source.transformed(by: CGAffineTransform(scaleX: scale, y: scale))

@@ -17,6 +17,13 @@ import ImageIO
 import UniformTypeIdentifiers
 import Security
 
+/// 圆屏画面调节滑块的 target-action 转发器（滑块回调里没有 weak self 可用）。
+private final class SliderTarget: NSObject {
+    private let handler: (Float) -> Void
+    init(_ handler: @escaping (Float) -> Void) { self.handler = handler }
+    @objc func changed(_ sender: UISlider) { handler(sender.value) }
+}
+
 final class ReceiverViewController: UIViewController, CLLocationManagerDelegate {
     private let receiver = NativeReceiver()
     private let antBMS = ANTBMSController()
@@ -383,10 +390,11 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         case zontes150D = 60
         case cfmoto800MTX = 61
         case voge250RR = 62
+        case cfmoto450CLC = 63
         case carLinkDirect = 201
         case declaredProtocol = 202
         // Display order is independent of the persisted raw values above.
-        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
+        static let menuOrder: [Self] = [.browser, .carLife, .carLinkDirect, .airPlay, .ninebot43, .ninebot, .ninebotSeven, .tailing, .tailingSeven, .zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3, .cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450CLC, .cfmoto675SRR, .shouqu, .shouqu5, .shouqu5JPEG, .shouqu62, .ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150, .zongshenRT150E, .ufr150vvl, .zxmoto820r, .zxmoto25, .zxmoto26, .benelli552X2024, .benelli552X2024Test2, .benelli552X2025, .benelli552X2026, .benelliTRK, .vogeDS800X, .zontes150D, .zontes368E, .zontes368G, .zontes703RR, .qjSRT550, .kove625X, .moriniXCape1200, .kove450Rally, .kove800X, .kove650, .qjSaisai450, .qjSaisai600RS, .cfmoto500SR, .vogeSR150C, .voge250RR, .kove800XEasyConn, .kove800XTravel24, .kove450R, .kove450RR, .kove450RRHighPerf, .kove450RRManIsland2, .kove800XHard]
         var menuIndex: Int { Self.menuOrder.firstIndex(of: self)! }
         var isZXMoto: Bool { self == .zxmoto25 || self == .zxmoto26 }
         var zxmotoPresetAddress: String? {
@@ -449,6 +457,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .cfmoto700MT: return .cfmoto700MT
             case .cfmoto800MT: return .cfmoto800MT
             case .cfmoto800MTX: return .cfmoto800MTX
+            case .cfmoto450CLC: return .cfmoto450CLC
             case .cfmoto675SRR: return .cfmoto675SRR
             case .benelli552X2024: return .benelli552X2024
             case .benelli552X2024Test2: return .benelli552X2024Test2
@@ -1146,7 +1155,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
             case .zeeho62:
                 guard self.outputMode == .zeeho else { return }
             case .cfmoto:
-                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX else { return }
+                guard self.outputMode.cfmoto || self.outputMode == .cfmoto800MTX || self.outputMode == .cfmoto450CLC else { return }
             }
             let reason = instrument == .ninebot
                 ? CWL("九号仪表已回连，正在恢复 CarPlay 视频源")
@@ -3073,7 +3082,7 @@ extension ReceiverViewController {
             (CWL("九号"), [.ninebot43, .ninebot, .ninebotSeven]),
             (CWL("台铃"), [.tailing, .tailingSeven]),
             (CWL("极核"), [.zeeho, .zeehoAE5i, .zeehoSEPlus, .zeehoAE2, .zeehoAE4i, .zeehoAE6, .zeehoAE3]),
-            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto675SRR, .cfmoto500SR]),
+            (CWL("春风"), [.cfmoto5, .cfmoto62, .cfmoto700MT, .cfmoto800MT, .cfmoto800MTX, .cfmoto450CLC, .cfmoto675SRR, .cfmoto500SR]),
             (CWL("首驱"), [.shouqu, .shouqu5, .shouqu5JPEG, .shouqu62]),
             (CWL("本田"), [.ns150la, .sundiroNS125LA, .ns150gx25, .wuyangNWG150]),
             (CWL("赛科龙"), [.zongshenRT150E]),
@@ -3765,14 +3774,73 @@ extension ReceiverViewController {
         }
     }
 
+    // MARK: 圆屏画面调节（春风 450CL-C）
+
+    /// 构造一个「标题 + 数值 + 滑块」的自定义行；拖动即保存 FrameAdjust 并刷新数值。
+    private func frameSliderRow(_ title: String, value: Int, min: Int, max: Int,
+                                changed: @escaping (Int) -> Void) -> SettingsRow {
+        let label = UILabel()
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.textColor = .secondaryLabel
+        label.text = "\(value)"
+        label.frame = CGRect(x: 0, y: 0, width: 44, height: 28)
+        label.textAlignment = .right
+        let slider = UISlider(frame: CGRect(x: 0, y: 0, width: 200, height: 28))
+        slider.minimumValue = Float(min); slider.maximumValue = Float(max); slider.value = Float(value)
+        let proxy = SliderTarget { v in
+            let int = Int(v.rounded())
+            label.text = "\(int)"
+            changed(int)
+        }
+        slider.addTarget(proxy, action: #selector(SliderTarget.changed(_:)), for: .valueChanged)
+        objc_setAssociatedObject(slider, "frameSliderTarget", proxy, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        let row = UIStackView(arrangedSubviews: [label, slider]); row.spacing = 8
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 32).isActive = true
+        return SettingsRow(title: title, kind: .view(row))
+    }
+
+    private func frameAdjustPage() -> SettingsPageController {
+        page(CWL("边距与缩放")) { [unowned self] in
+            let a = FrameAdjust.load()
+            func commit(_ mutate: (inout FrameAdjust) -> Void) {
+                var next = FrameAdjust.load(); mutate(&next); next.save()
+            }
+            return [
+                SettingsSection(CWL("四边边距"), footer: CWL("正值把画面往内缩（该边留黑）。0 = 画面铺满。范围 0–240 像素。"), [
+                    self.frameSliderRow(CWL("左边距"), value: a.marginLeft, min: 0, max: 240) { v in commit { $0.marginLeft = v } },
+                    self.frameSliderRow(CWL("上边距"), value: a.marginTop, min: 0, max: 240) { v in commit { $0.marginTop = v } },
+                    self.frameSliderRow(CWL("右边距"), value: a.marginRight, min: 0, max: 240) { v in commit { $0.marginRight = v } },
+                    self.frameSliderRow(CWL("下边距"), value: a.marginBottom, min: 0, max: 240) { v in commit { $0.marginBottom = v } },
+                    SettingsRow.action(CWL("重置边距为 0")) { var n = FrameAdjust.load(); n.marginLeft = 0; n.marginTop = 0; n.marginRight = 0; n.marginBottom = 0; n.save() }
+                ]),
+                SettingsSection(CWL("画面缩放"), footer: CWL("100% 恰好填满边距安全区；调大放大画面（超出被裁掉），调小则缩小留黑。范围 50–200%。"), [
+                    self.frameSliderRow(CWL("缩放"), value: a.zoom, min: 50, max: 200) { v in commit { $0.zoom = v } },
+                    SettingsRow.action(CWL("重置为 100%")) { var n = FrameAdjust.load(); n.zoom = 100; n.save() }
+                ]),
+                SettingsSection(CWL("画面位移"), footer: CWL("正值 = 画面往右／往下移动，负值相反；0 = 居中。范围 -100–100。"), [
+                    self.frameSliderRow(CWL("左右"), value: a.offsetX, min: -100, max: 100) { v in commit { $0.offsetX = v } },
+                    self.frameSliderRow(CWL("上下"), value: a.offsetY, min: -100, max: 100) { v in commit { $0.offsetY = v } },
+                    SettingsRow.action(CWL("重置位移为 0")) { var n = FrameAdjust.load(); n.offsetX = 0; n.offsetY = 0; n.save() }
+                ])
+            ]
+        }
+    }
+
     // MARK: CarPlay 画面
 
     fileprivate func displayPage() -> SettingsPageController {
         page(CWL("画面")) { [unowned self] in
             if let profile = outputMode.motorcycleProfile {
-                return [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
-                    viewAreaSection(),
-                    SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)])]
+                var sections = [SettingsSection(profile.title, footer: profile.instructions, [.info(CWL("仪表画面"), profile.detail)]),
+                                viewAreaSection()]
+                if profile == .cfmoto450CLC {
+                    let a = FrameAdjust.load()
+                    sections.append(SettingsSection(CWL("圆屏画面调节"), footer: CWL("画面先按四边边距内缩，再按缩放显示，最后按位移偏移；四周填黑（被圆屏遮挡区域）。调节实时生效于投屏画面。"), [
+                        .page(CWL("边距与缩放"), icon: ("crop", .systemOrange), detail: { CWL("左右 \(a.marginLeft)/\(a.marginRight) · 上下 \(a.marginTop)/\(a.marginBottom) · 缩放 \(a.zoom)%") }) { [unowned self] in self.frameAdjustPage() }
+                    ]))
+                }
+                sections.append(SettingsSection(CWL("图标"), [.control(CWL("CarPlay 图标大小"), icon: ("square.grid.2x2.fill", .systemPurple), iconSizeControl)]))
+                return sections
             }
             if let cfmoto = cfmotoProfile {
                 let name = outputMode == .cfmoto5 ? CWL("春风 5 寸") : CWL("春风 6.2 寸")
